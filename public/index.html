@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en-CA">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Reddit Stream</title>
+    <link href="reddit-icon.png" rel="apple-touch-icon" />
+    <link href="reddit-icon.png" rel="icon" />
+    <link href="https://cdn.jsdelivr.net" rel="preconnect" />
+    <link href="https://cdn.jsdelivr.net/npm/daisyui@5" rel="stylesheet" />
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.15.3/dist/cdn.min.js"></script>
+</head>
+
+<body x-data="threads">
+    <template x-if="view === 'home'">
+        <main class="flex flex-col items-center gap-4 p-4">
+            <h1 class="text-4xl font-bold">Reddit Stream</h1>
+            <div class="flex w-full max-w-screen-sm flex-col gap-4">
+                <template x-for="(thread, index) in threads">
+                    <div class="flex gap-4">
+                        <input aria-label="Reddit thread URL or ID" class="input w-full"
+                            placeholder="Reddit thread URL or ID" type="url" x-model="threads[index]"
+                            @input="onThreadInput(index, $event)" @keyup.enter="onEnterPressed" />
+                        <template x-if="index !== 0">
+                            <button aria-label="Delete" class="btn btn-error btn-square" type="button"
+                                @click="deleteThread(index)">X</button>
+                        </template>
+                    </div>
+                </template>
+                <button class="btn btn-primary" :disabled="threadIds.length === 0" type="button"
+                    @click="load">Load</button>
+            </div>
+        </main>
+    </template>
+    <template x-if="view === 'loading'">
+        <div class="flex h-screen items-center justify-center">
+            <span aria-label="Loading" class="loading loading-spinner"></span>
+        </div>
+    </template>
+    <template x-if="view === 'comments'">
+        <main class="flex h-screen flex-col gap-4 px-8 py-4">
+            <div class="tabs" role="tablist">
+                <div class="flex w-full items-center overflow-x-auto">
+                    <button aria-label="Back" class="btn btn-ghost p-0" @click="back">
+                        <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path d="M10 19l-7-7m0 0l7-7m-7 7h18" stroke-linecap="round" stroke-linejoin="round"
+                                stroke-width="2"></path>
+                            d="M10 19l-7-7m0 0l7-7m-7 7h18"></path>
+                        </svg>
+                    </button>
+                    <template x-for="(thread, index) in data">
+                        <a :aria-selected="activeTabIndex === index"
+                            class="tab inline-block h-6 max-w-xs flex-shrink-0 truncate font-bold"
+                            :class="activeTabIndex === index ? 'tab-active' : ''" role="tab"
+                            x-text="thread.title ?? thread.thread_id" @click="setActiveTab(index)"> </a>
+                    </template>
+                    <div class="flex-grow-1"></div>
+                    <button aria-label="Settings" class="btn btn-ghost p-0" onclick="settingsDialog.showModal()">
+                        <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path
+                                d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
+                                stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path>
+                            <path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" stroke-linecap="round" stroke-linejoin="round"
+                                stroke-width="2"></path>
+                            d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                        </svg>
+                    </button>
+                </div>
+            </div>
+            <template x-for="(thread, index) in data">
+                <div class="overflow-auto" role="tabpanel" x-show="activeTabIndex === index"
+                    @scroll="updateHasMoreContent">
+                    <div class="alert alert-error" role="alert" x-show="thread.type === 'error'">
+                        <span>Failed to load thread data.</span>
+                    </div>
+                    <div aria-live="polite" class="flex flex-col gap-2" x-show="thread.type === 'success'">
+                        <template x-for="comment in thread.comments">
+                            <div x-html="renderComment(comment)"></div>
+                        </template>
+                    </div>
+                    <button aria-label="Scroll to bottom"
+                        class="bg-primary text-primary-content fixed bottom-8 left-1/2 z-10 -translate-x-1/2 transform cursor-pointer rounded-full p-3 shadow-lg"
+                        x-show="hasMoreContent[index]" x-transition @click="scrollToBottom()">
+                        <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path d="M19 14l-7 7m0 0l-7-7m7 7V3" stroke-linecap="round" stroke-linejoin="round"
+                                stroke-width="2"></path>
+                        </svg>
+                    </button>
+                </div>
+            </template>
+        </main>
+    </template>
+    <dialog class="modal" id="settingsDialog">
+        <div class="modal-box">
+            <form class="modal-backdrop" method="dialog">
+                <button aria-label="Close" class="btn btn-sm btn-circle btn-ghost absolute top-2 right-2">✕</button>
+            </form>
+            <label class="label">
+                <input class="toggle me-4" type="checkbox" x-model="autoScroll" />
+                Auto Scroll
+            </label>
+        </div>
+    </dialog>
+    <script>
+        const isDarkTheme = matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.setAttribute("data-theme", isDarkTheme ? "dark" : "light");
+
+        const alpineData = {
+            activeTabIndex: 0,
+            autoScroll: true,
+            data: [],
+            hasMoreContent: [],
+            interval: null,
+            threadIds: [],
+            threads: [""],
+            view: "home",
+            async init() {
+                if (localStorage.getItem("autoScroll") === "false") {
+                    this.autoScroll = false;
+                }
+
+                try {
+                    const savedThreads = JSON.parse(localStorage.getItem("threads"));
+                    if (Array.isArray(savedThreads) && savedThreads.every((x) => typeof x === "string")) {
+                        this.threads = savedThreads;
+                        this.threadIds = parseThreadIds(savedThreads);
+                    }
+                } catch { }
+
+                if (location.pathname === "/comments") {
+                    await this.loadFromParams();
+                }
+
+                addEventListener("popstate", async () => {
+                    switch (location.pathname) {
+                        case "/": {
+                            this.view = "home";
+                            break;
+                        }
+                        case "/comments": {
+                            await this.loadFromParams();
+                            break;
+                        }
+                    }
+                });
+
+                this.$watch("autoScroll", (value) => {
+                    localStorage.setItem("autoScroll", value.toString());
+                });
+            },
+            back() {
+                clearInterval(this.interval);
+                this.view = "home";
+                history.pushState({}, "", "/");
+            },
+            deleteThread(index) {
+                this.threads.splice(index, 1);
+                this.threadIds = parseThreadIds(this.threads);
+            },
+            async load() {
+                const params = new URLSearchParams();
+                for (const threadId of this.threadIds) {
+                    params.append("threadId", threadId);
+                }
+                history.pushState({}, "", `/comments?${params.toString()}`);
+                await this.setupInterval();
+            },
+            async loadFromParams() {
+                const params = new URLSearchParams(location.search);
+                const threadIds = params.getAll("threadId");
+                if (threadIds.length === 0) {
+                    history.replaceState({}, "", "/");
+                    return;
+                }
+
+                this.threads = threadIds;
+                this.threadIds = threadIds;
+                await this.setupInterval();
+            },
+            async onEnterPressed() {
+                if (this.threadIds.length > 0) {
+                    await this.load();
+                }
+            },
+            onThreadInput(index, event) {
+                const {value} = event.target;
+                if (index === this.threads.length - 1 && value !== "") {
+                    this.threads.push("");
+                }
+                this.threadIds = parseThreadIds(this.threads);
+            },
+            renderComment(comment, depth = 0) {
+                const indentClass = depth > 0 ? "ml-6 border-l-2 border-gray-300 pl-4" : "";
+                const scoreText = `${comment.score > 0 ? "+" : ""}${comment.score}`;
+                const date = new Date(comment.created_utc * 1000);
+
+                return `
+                    <article class="flex flex-col gap-1 ${indentClass}">
+                        <p>
+                            <span class="font-bold">${comment.author}</span>
+                            <span>(${scoreText})</span>
+                            <time datetime="${date.toISOString()}">(${date.toLocaleTimeString()})</time>
+                        </p>
+                        <p>${comment.body_html}</p>
+                        ${comment.replies.map((reply) => this.renderComment(reply, depth + 1)).join("\n")}
+                    </article>
+                `;
+            },
+            scrollToBottom() {
+                const index = this.activeTabIndex;
+                const element = document.querySelectorAll("[role='tabpanel']")[index];
+                if (element) {
+                    element.scrollTo({
+                        behavior: "smooth",
+                        top: element.scrollHeight,
+                    });
+                    this.hasMoreContent[index] = false;
+                }
+            },
+            setActiveTab(index) {
+                this.activeTabIndex = index;
+                this.updateHasMoreContent();
+                if (this.autoScroll) {
+                    this.$nextTick(() => {
+                        this.scrollToBottom();
+                    });
+                }
+            },
+            async setupInterval() {
+                clearInterval(this.interval);
+                this.view = "loading";
+                this.data = await getData(this.threadIds);
+                this.view = "comments";
+
+                this.hasMoreContent = this.threadIds.map(() => false);
+                this.updateHasMoreContent();
+                localStorage.setItem("threads", JSON.stringify(this.threads));
+
+                if (this.autoScroll) {
+                    this.$nextTick(() => {
+                        this.scrollToBottom();
+                    });
+                }
+
+                this.interval = setInterval(async () => {
+                    const newData = await getData(this.threadIds);
+                    this.data = mergeData(this.data, newData);
+                    this.updateHasMoreContent();
+                    if (this.autoScroll) {
+                        this.$nextTick(() => {
+                            this.scrollToBottom();
+                        });
+                    }
+                }, 30000);
+            },
+            updateHasMoreContent() {
+                this.$nextTick(() => {
+                    const index = this.activeTabIndex;
+                    const element = document.querySelectorAll("[role='tabpanel']")[index];
+                    if (element) {
+                        this.hasMoreContent[index] = element.scrollHeight > element.scrollTop + element.clientHeight;
+                    }
+                });
+            },
+        };
+
+        document.addEventListener("alpine:init", () => {
+            Alpine.data("threads", () => alpineData);
+        });
+
+        async function getData(threadIds) {
+            try {
+                const params = new URLSearchParams();
+                params.set("thread_ids", threadIds.join(","));
+                const res = await fetch(`/api/comments?${params.toString()}`);
+                return await res.json();
+            } catch (err) {
+                console.error(err);
+                alert("Failed to load data");
+                return [];
+            }
+        }
+
+        function mergeComments(oldComments, newComments) {
+            const mergedComments = [...oldComments];
+            const commentMap = new Map(mergedComments.map((c) => [c.id, c]));
+            for (const newComment of newComments) {
+                const oldComment = commentMap.get(newComment.id);
+                if (oldComment) {
+                    oldComment.replies = newComment.replies;
+                    oldComment.score = newComment.score;
+                } else {
+                    mergedComments.push(newComment);
+                }
+            }
+            return mergedComments;
+        }
+
+        function mergeData(oldData, newData) {
+            return oldData.map((a, i) => {
+                const b = newData[i];
+                if (b.type === "error") {
+                    return a;
+                }
+                if (a.type === "error") {
+                    return b;
+                }
+                return {
+                    ...b,
+                    comments: mergeComments(a.comments, b.comments),
+                };
+            });
+        }
+
+        function parseThreadIds(threads) {
+            const THREAD_ID_LENGTH = 7;
+
+            const threadIds = threads.reduce((threadIds, thread) => {
+                const trimmedThread = thread.trim();
+                if (trimmedThread.length === THREAD_ID_LENGTH) {
+                    threadIds.push(trimmedThread);
+                    return threadIds;
+                }
+
+                try {
+                    const url = new URL(trimmedThread);
+                    const parts = url.pathname.split("/");
+                    const threadId = parts[4] ?? "";
+                    if (threadId.length === THREAD_ID_LENGTH) {
+                        threadIds.push(threadId);
+                    }
+                } catch { }
+                return threadIds;
+            }, []);
+            return [...new Set(threadIds)];
+        }
+    </script>
+</body>
+
+</html>
